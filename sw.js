@@ -1,5 +1,5 @@
-const CACHE = 'studio-portal-v21';
-const SHELL = ['./', './index.html', './app27.css?v=1', './app42.js?v=1', './icon.svg', './manifest.webmanifest'];
+const CACHE = 'studio-portal-v22';
+const SHELL = ['./', './index.html', './app27.css?v=1', './app43.js?v=1', './icon.svg', './manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => undefined).then(() => self.skipWaiting()));
