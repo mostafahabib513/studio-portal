@@ -738,11 +738,16 @@
       if (needFile && !picked) { toast('اختار ملف الفيديو الأول'); return; }
       startBtn.disabled = true; startBtn.textContent = 'بينفّذ…';
       progWrap.style.display = 'flex';
+      /* نبدأ تشغيل الفيديو جوه نفس ضغطة الزرار عشان المتصفح يسمح بالصوت */
+      var url = URL.createObjectURL(picked);
+      var vEl = document.createElement('video');
+      vEl.src = url; vEl.playsInline = true; vEl.preload = 'auto';
+      var primed = vEl.play(); primed.catch(function () {});
       try {
         var res = await renderVideo(o, picked, function (p, lbl) {
           var bar = m.querySelector('#pl-prog-bar'); if (bar) bar.style.width = Math.round(p * 100) + '%';
           var l = m.querySelector('#pl-prog-lbl'); if (l) l.textContent = lbl;
-        });
+        }, vEl, url);
         o.status = 'done'; o.doneAt = Date.now(); o.outSize = res.size; o.outName = res.name;
         save();
         notify('طلب اكتمل: ' + s.name, o.title + ' · ' + (Math.round(res.size / 1048576 * 10) / 10) + ' ميجا', 'order');
@@ -756,6 +761,7 @@
         outRow.appendChild(el('span', { class: 'pl-chip is-ok', text: 'خلص · ' + (Math.round(res.size / 1048576 * 10) / 10) + ' ميجا' }));
         startBtn.textContent = 'خلاص';
         var lbl2 = m.querySelector('#pl-prog-lbl'); if (lbl2) lbl2.textContent = 'الملف جاهز — اضغط «نزّل الفيديو».';
+        try { vEl.pause(); } catch (e) {}
         if (rerender) rerender();
       } catch (e) {
         console.error(e);
@@ -772,11 +778,11 @@
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
     ctx.drawImage(v, dx, dy, dw, dh);
   }
-  async function renderVideo(o, file, onProgress) {
+  async function renderVideo(o, file, onProgress, vPre, urlPre) {
     if (!file) throw new Error('محتاج ملف الفيديو');
-    var url = URL.createObjectURL(file);
-    var v = document.createElement('video');
-    v.src = url; v.playsInline = true; v.crossOrigin = 'anonymous'; v.preload = 'auto';
+    var url = urlPre || URL.createObjectURL(file);
+    var v = vPre || document.createElement('video');
+    if (!vPre) { v.src = url; v.playsInline = true; v.crossOrigin = 'anonymous'; v.preload = 'auto'; }
     await new Promise(function (res, rej) { v.onloadedmetadata = res; v.onerror = function () { rej(new Error('المتصفح مش قادر يقرا الملف ده')); }; });
     if (!v.videoWidth) throw new Error('الملف مفيهوش صورة فيديو');
     var W = 1080, H = Math.round(1080 * (v.videoHeight / v.videoWidth) / 2) * 2;
@@ -831,7 +837,8 @@
     async function playFrom(a, b) {
       v.currentTime = a;
       await new Promise(function (r) { var h = function () { v.removeEventListener('seeked', h); r(); }; v.addEventListener('seeked', h); });
-      await v.play();
+      try { await v.play(); }
+      catch (e) { v.muted = true; await v.play(); }
       await new Promise(function (res) {
         var done = false;
         var onTime = function () {
