@@ -149,10 +149,10 @@
 
   /* ---------- الخدمات ---------- */
   var SERVICES = [
-    { id: 'fx', name: 'تصميم FX', tag: 'إنتاج وتحرير', ai: false, fields: ['audio', 'design', 'exclude', 'effect', 'intro', 'cover'], desc: 'يحط صوتك على تصميمك مع المؤثر اللي تختاره، ويجهّز فيديو للنشر.' },
-    { id: 'audio-loop', name: 'تكرار الصوت', tag: 'إنتاج وتحرير', ai: false, fields: ['audio', 'design', 'repeat', 'effect', 'intro', 'cover'], desc: 'يحط صوت الفيديو على صورة تصميمك، ويكرّره بالعدد اللي تختاره.' },
+    { id: 'fx', name: 'تصميم FX', tag: 'إنتاج وتحرير', ai: false, fields: ['audio', 'design', 'exclude', 'effect', 'logo', 'intro', 'cover'], desc: 'يحط صوتك على تصميمك مع المؤثر اللي تختاره، ويجهّز فيديو للنشر.' },
+    { id: 'audio-loop', name: 'تكرار الصوت', tag: 'إنتاج وتحرير', ai: false, fields: ['audio', 'design', 'repeat', 'effect', 'logo', 'intro', 'cover'], desc: 'يحط صوت الفيديو على صورة تصميمك، ويكرّره بالعدد اللي تختاره.' },
     { id: 'video-loop', name: 'تكرار الفيديو', tag: 'إنتاج وتحرير', ai: false, fields: ['video', 'repeat', 'intro', 'cover'], desc: 'يكرّر الفيديو عدة مرات متتالية في فيديو واحد.' },
-    { id: 'merge', name: 'دمج الحلقات', tag: 'إنتاج وتحرير', ai: false, fields: ['episodes', 'design', 'ep-exclude', 'trims', 'effect', 'intro', 'cover'], desc: 'يجمع عدة حلقات في فيديو واحد متصل، أو يحط صوتها على تصميمك.' },
+    { id: 'merge', name: 'دمج الحلقات', tag: 'إنتاج وتحرير', ai: false, fields: ['episodes', 'design', 'ep-exclude', 'trims', 'effect', 'logo', 'intro', 'cover'], desc: 'يجمع عدة حلقات في فيديو واحد متصل، أو يحط صوتها على تصميمك.' },
     { id: 'cuts', name: 'قص بالتوقيت', tag: 'تقطيع الفيديو', ai: false, fields: ['video', 'times', 'bg', 'count', 'cover'], desc: 'يقصّ اللحظات اللي تحددها بالوقت ويحوّلها مقاطع قصيرة عمودية.' },
     { id: 'ai-shorts', name: 'شورتس AI', tag: 'تقطيع الفيديو', ai: true, fields: ['video', 'count', 'bg', 'cover'], desc: 'الذكاء الاصطناعي يختار أبرز لحظات الفيديو ويحوّلها مقاطع قصيرة عمودية.' },
     { id: 'ai-clips', name: 'مقاطع AI', tag: 'تقطيع الفيديو', ai: true, fields: ['video', 'count', 'bg', 'cover'], desc: 'الذكاء الاصطناعي يقطّع الفيديو الطويل لمقاطع جاهزة للنشر، بالعدد اللي تختاره.' }
@@ -526,6 +526,20 @@
     }
     if (cur.fields.indexOf('bg') >= 0) {
       ob.appendChild(field('الخلفية', seg(BGS, d.bg, function (v) { d.bg = v; save(); redraw(); }), 'اللي يظهر حول الفيديو لما نحوّله مقطعاً عمودياً.'));
+    }
+    if (cur.fields.indexOf('logo') >= 0) {
+      var lgWrap = el('div', { style: 'display:flex;gap:5px;flex-wrap:wrap;align-items:center' });
+      var mkL = function (id, name) {
+        var b = el('button', { type: 'button', class: 'pl-btn is-sm' + (d.logo === id ? ' is-gold' : ''), text: name });
+        b.addEventListener('click', function () { d.logo = id; save(); redraw(); });
+        lgWrap.appendChild(b);
+      };
+      mkL('', 'بدون شعار');
+      S.logos.forEach(function (x) { mkL(x.id, x.name + (x.shared ? ' · مشارك' : '')); });
+      var addL = el('button', { type: 'button', class: 'pl-btn is-sm is-ghost', text: 'أضف شعاراً' });
+      addL.addEventListener('click', function () { go('library', 'logos'); });
+      lgWrap.appendChild(addL);
+      ob.appendChild(field('الشعار (علامتك المائية)', lgWrap, 'اسحبه في المعاينة لتحديد مكانه، والمكان بيتحفظ لكل خدمة.'));
     }
     if (cur.fields.indexOf('intro') >= 0) {
       ob.appendChild(field('INTRO', introPicker(d, redraw), 'فيديو يتوضع في أول الفيديو الناتج، بصوته.'));
