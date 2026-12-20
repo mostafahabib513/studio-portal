@@ -22,6 +22,7 @@
       else if (k.slice(0, 2) === 'on' && typeof attrs[k] === 'function') n.addEventListener(k.slice(2), attrs[k]);
       else if (attrs[k] !== null && attrs[k] !== undefined && attrs[k] !== false) n.setAttribute(k, attrs[k]);
     }
+    if (kids && !Array.isArray(kids)) kids = [kids];
     (kids || []).forEach(function (c) {
       if (c === null || c === undefined || c === false) return;
       n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
