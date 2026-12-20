@@ -751,8 +751,9 @@
         var res;
         try { res = await exportMp4(o, picked, cb, vEl); }
         catch (eMp4) {
+          window.__mp4Err = (eMp4 && eMp4.message) || String(eMp4);
           console.warn('MP4 غير متاح، بنرجع لـwebm:', eMp4);
-          if (cb) cb(0, 'MP4 مش متاح هنا — بنصدّر WebM…');
+          if (cb) cb(0, 'MP4 مش متاح هنا (' + window.__mp4Err + ') — بنصدّر WebM…');
           res = await renderVideo(o, picked, cb, vEl, url);
           res.fallback = true;
         }
@@ -812,7 +813,9 @@
     /* التخطيط الزمني */
     var segs = parseTimes(o.times);
     var reps = Math.max(1, Math.min(100, +o.repeat || 1));
-    var dur = v.duration || 0;
+    var dur = v.duration;
+    if (!isFinite(dur) || dur <= 0) dur = 0;
+    if (!dur) throw new Error('مدة الفيديو مش مقروءة');
     if (!segs.length) segs = [[0, dur]];
     var spans = [];
     for (var r = 0; r < reps; r++) for (var k = 0; k < segs.length; k++) spans.push(segs[k]);
