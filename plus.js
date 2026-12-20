@@ -426,7 +426,17 @@
       chip('باقتك: ' + p.name, 'gold'),
       chip('باقي ' + num(quotaLeft()) + ' طلب', quotaLeft() ? 'ok' : 'wait')
     ]));
-    var grid = el('div', { class: 'pl-grid pl-g3', style: 'margin-bottom:12px' });
+    if (cur) {
+      var chips = el('div', { style: 'display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px' });
+      SERVICES.forEach(function (s) {
+        var b = el('button', { type: 'button', class: 'pl-btn is-sm' + (s.id === cur.id ? ' is-gold' : ''), text: s.name + (s.ai ? ' · AI' : '') });
+        b.addEventListener('click', function () { go('services', s.id); });
+        chips.appendChild(b);
+      });
+      chips.appendChild(el('button', { type: 'button', class: 'pl-btn is-sm is-ghost', text: 'كل الخدمات', onclick: function () { go('services'); } }));
+      body.appendChild(chips);
+    }
+    var grid = el('div', { class: 'pl-grid pl-g3', style: 'margin-bottom:12px' + (cur ? ';display:none' : '') });
     SERVICES.forEach(function (s) {
       var b = el('button', { class: 'pl-svc', type: 'button', 'aria-current': String(cur && cur.id === s.id) }, [
         el('div', { class: 'pl-svc-top' }, [
@@ -535,7 +545,7 @@
       if (d.mode === 'batch') { go('batch'); } else { redraw(); }
     });
     ob.appendChild(el('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, [
-      send, el('button', { class: 'pl-btn is-ghost', text: 'معاينة النتيجة', onclick: function () { go('services', cur.id); } }), err
+      send, el('button', { class: 'pl-btn is-ghost', text: 'شوف المعاينة', onclick: function () { var pv = document.querySelector('.pl-frame'); if (pv) pv.scrollIntoView({ block: 'center', behavior: 'smooth' }); } }), err
     ]));
     optCard.appendChild(ob);
     wrap.appendChild(optCard);
@@ -1477,7 +1487,7 @@
     injectNav();
     var mo = new MutationObserver(function () { injectNav(); });
     mo.observe(document.body, { childList: true, subtree: true });
-    window.studioPlus = { state: S, go: go, save: save, notify: notify };
+    window.studioPlus = { state: S, go: go, save: save, notify: notify, xlsx: xlsx, readXlsx: readXlsx, exportCsv: exportCsv };
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
