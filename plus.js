@@ -769,7 +769,8 @@
         outRow.appendChild(dl);
         outRow.appendChild(el('span', { class: 'pl-chip is-ok', text: 'خلص · ' + (Math.round(res.size / 1048576 * 10) / 10) + ' ميجا' }));
         startBtn.textContent = 'خلاص';
-        var lbl2 = m.querySelector('#pl-prog-lbl'); if (lbl2) lbl2.textContent = 'الملف جاهز — اضغط «نزّل الفيديو».';
+        var lbl2 = m.querySelector('#pl-prog-lbl');
+        if (lbl2) lbl2.textContent = 'الملف جاهز (' + (res.fallback ? 'WebM' : (res.audio ? 'MP4 · H.264 + AAC' : 'MP4 · H.264 من غير صوت — المتصفح ده مش بيدعم ترميز AAC')) + ') — اضغط «نزّل الفيديو».';
         try { vEl.pause(); } catch (e) {}
         if (rerender) rerender();
       } catch (e) {
@@ -850,7 +851,7 @@
     var vEnc = new VideoEncoder({ output: function (chunk, meta) { mux.addVideoChunk(chunk, meta); }, error: function (e) { encErr = e; } });
     vEnc.configure(vCfg);
     var aEnc = null;
-    if (aData) {
+    if (aData && aCfg) {
       aEnc = new AudioEncoder({ output: function (chunk, meta) { mux.addAudioChunk(chunk, meta); }, error: function (e) { encErr = e; } });
       aEnc.configure(aCfg);
       /* ترميز الصوت أولاً */
@@ -923,7 +924,7 @@
     var blob = new Blob([target.buffer], { type: 'video/mp4' });
     if (!blob.size) throw new Error('التصدير مارجعش بيانات');
     if (onProgress) onProgress(1, 'خلص');
-    return { blob: blob, url: URL.createObjectURL(blob), size: blob.size, name: (o.title || 'طلب').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 40) + '.mp4', codec: 'h264+aac' };
+    return { blob: blob, url: URL.createObjectURL(blob), size: blob.size, name: (o.title || 'طلب').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 40) + '.mp4', codec: aEnc ? 'h264+aac' : 'h264', audio: !!aEnc };
   }
 
   function drawCover(ctx, W, H, v) {
