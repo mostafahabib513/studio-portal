@@ -457,7 +457,7 @@
     /* ---- الخيارات ---- */
     var optCard = el('div', { class: 'pl-card' }, [el('div', { class: 'pl-card-h' }, [el('b', { text: cur.name + ' — الخيارات' })])]);
     var ob = el('div', { class: 'pl-card-b', style: 'display:flex;flex-direction:column;gap:11px' });
-    var redraw = function () { renderServices(cur.id); };
+    var redraw = function () { show('services', cur.id); };
     var soft = function () { save(); };
 
     if (cur.fields.indexOf('effect') >= 0) {
