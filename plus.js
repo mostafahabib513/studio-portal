@@ -678,6 +678,187 @@
     return { msg: 'الطلب اتسجل. تجده في «طلباتي».' };
   }
 
+
+  /* ---------- تنفيذ الطلب محليًا (تصدير حقيقي في المتصفح) ---------- */
+  function needsFile(s) { return ['video', 'episodes'].some(function (f) { return s.fields.indexOf(f) >= 0; }); }
+  function parseTimes(v) {
+    var out = [];
+    String(v || '').split(/[,،]/).forEach(function (part) {
+      var m = part.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*-\s*(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+      if (!m) return;
+      var a = (+m[1]) * 60 + (+m[2]) + (m[3] ? (+m[3]) / 60 : 0);
+      var b = (+m[4]) * 60 + (+m[5]) + (m[6] ? (+m[6]) / 60 : 0);
+      if (b > a) out.push([a, b]);
+    });
+    return out;
+  }
+  function fmtClock(sec) {
+    sec = Math.max(0, Math.round(sec));
+    var m = Math.floor(sec / 60), s = sec % 60;
+    return arNum(m) + ':' + arNum(pad(s));
+  }
+  function executeOrder(o, rerender) {
+    var s = svc(o.service) || svc('fx');
+    var box = el('div', { style: 'display:flex;flex-direction:column;gap:10px' });
+    var fileIn = el('input', { type: 'file', accept: 'video/*', style: 'display:none' });
+    var picked = null;
+    var pickRow = el('div', { class: 'pl-drop' }, [el('b', { text: 'اختار ملف الفيديو من جهازك' }), el('span', { text: 'التنفيذ بيشتغل على ملف مرفوع من جهازك — روابط يوتيوب مش بتتنزّل هنا.' })]);
+    pickRow.addEventListener('click', function () { fileIn.click(); });
+    fileIn.addEventListener('change', function () {
+      picked = fileIn.files[0] || null;
+      if (picked) { pickRow.querySelector('b').textContent = picked.name; pickRow.querySelector('span').textContent = (Math.round(picked.size / 1048576 * 10) / 10) + ' ميجا · جاهز'; }
+    });
+    var summary = el('div', { class: 'pl-kv' }, [
+      el('dt', { text: 'الخدمة' }), el('dd', { text: s.name }),
+      el('dt', { text: 'الرابط' }), el('dd', { text: o.link || '—' }),
+      el('dt', { text: 'التكرار' }), el('dd', { text: o.repeat ? arNum(o.repeat) + ' مرة' : '—' }),
+      el('dt', { text: 'التأثير' }), el('dd', { text: (o.effect && o.effect !== 'none' ? effectName(o.effect) : 'بدون') + (o.strength ? ' · ' + arNum(o.strength) + '٪' : '') }),
+      el('dt', { text: 'الشعار' }), el('dd', { text: o.logo ? 'نعم' : 'بدون' }),
+      el('dt', { text: 'المقدمة' }), el('dd', { text: o.intro ? introName(o.intro) : 'بدون' }),
+      el('dt', { text: 'أوقات القص' }), el('dd', { text: o.times || '—' })
+    ]);
+    var needFile = needsFile(s) || !o.file;
+    if (needFile) box.appendChild(pickRow);
+    box.appendChild(summary);
+    var progWrap = el('div', { style: 'display:none;flex-direction:column;gap:6px' }, [
+      el('div', { class: 'pl-hint', id: 'pl-prog-lbl', text: 'بنجهّز…' }),
+      el('div', { class: 'pl-meter' }, [el('i', { id: 'pl-prog-bar', style: 'width:0%' })])
+    ]);
+    box.appendChild(progWrap);
+    var outRow = el('div', { style: 'display:none;gap:8px;flex-wrap:wrap' });
+    box.appendChild(outRow);
+    var m = modal('تنفيذ الطلب: ' + s.name, [box], function () { return false; }, 'إغلاق');
+    var footer = m.querySelector('footer');
+    footer.innerHTML = '';
+    var startBtn = el('button', { class: 'pl-btn is-gold', text: 'ابدأ التنفيذ' });
+    var closeBtn = el('button', { class: 'pl-btn is-ghost', text: 'إغلاق', onclick: function () { m.remove(); } });
+    footer.appendChild(closeBtn); footer.appendChild(startBtn);
+    startBtn.addEventListener('click', async function () {
+      if (needFile && !picked) { toast('اختار ملف الفيديو الأول'); return; }
+      startBtn.disabled = true; startBtn.textContent = 'بينفّذ…';
+      progWrap.style.display = 'flex';
+      try {
+        var res = await renderVideo(o, picked, function (p, lbl) {
+          var bar = m.querySelector('#pl-prog-bar'); if (bar) bar.style.width = Math.round(p * 100) + '%';
+          var l = m.querySelector('#pl-prog-lbl'); if (l) l.textContent = lbl;
+        });
+        o.status = 'done'; o.doneAt = Date.now(); o.outSize = res.size; o.outName = res.name;
+        save();
+        notify('طلب اكتمل: ' + s.name, o.title + ' · ' + (Math.round(res.size / 1048576 * 10) / 10) + ' ميجا', 'order');
+        var dl = el('button', { class: 'pl-btn is-gold', text: 'نزّل الفيديو' });
+        dl.addEventListener('click', function () {
+          var a = el('a', { href: res.url, download: res.name }); document.body.appendChild(a); a.click();
+          setTimeout(function () { a.remove(); }, 1000); toast('بينزل على جهازك');
+        });
+        outRow.style.display = 'flex';
+        outRow.appendChild(dl);
+        outRow.appendChild(el('span', { class: 'pl-chip is-ok', text: 'خلص · ' + (Math.round(res.size / 1048576 * 10) / 10) + ' ميجا' }));
+        startBtn.textContent = 'خلاص';
+        var lbl2 = m.querySelector('#pl-prog-lbl'); if (lbl2) lbl2.textContent = 'الملف جاهز — اضغط «نزّل الفيديو».';
+        if (rerender) rerender();
+      } catch (e) {
+        console.error(e);
+        startBtn.disabled = false; startBtn.textContent = 'جرّب تاني';
+        var l3 = m.querySelector('#pl-prog-lbl'); if (l3) l3.textContent = 'التنفيذ وقف: ' + (e && e.message ? e.message : e);
+      }
+    });
+    return m;
+  }
+  function drawCover(ctx, W, H, v) {
+    var vr = (v.videoWidth || 16) / (v.videoHeight || 9), cr = W / H;
+    var dw = W, dh = H, dx = 0, dy = 0;
+    if (vr > cr) { dh = H; dw = H * vr; dx = (W - dw) / 2; } else { dw = W; dh = W / vr; dy = (H - dh) / 2; }
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(v, dx, dy, dw, dh);
+  }
+  async function renderVideo(o, file, onProgress) {
+    if (!file) throw new Error('محتاج ملف الفيديو');
+    var url = URL.createObjectURL(file);
+    var v = document.createElement('video');
+    v.src = url; v.playsInline = true; v.crossOrigin = 'anonymous'; v.preload = 'auto';
+    await new Promise(function (res, rej) { v.onloadedmetadata = res; v.onerror = function () { rej(new Error('المتصفح مش قادر يقرا الملف ده')); }; });
+    if (!v.videoWidth) throw new Error('الملف مفيهوش صورة فيديو');
+    var W = 1080, H = Math.round(1080 * (v.videoHeight / v.videoWidth) / 2) * 2;
+    var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    var ctx = cv.getContext('2d');
+    var stream = cv.captureStream(30);
+    try {
+      var vs = v.captureStream ? v.captureStream() : null;
+      if (vs) vs.getAudioTracks().forEach(function (t) { stream.addTrack(t); });
+    } catch (e) {}
+    var mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].filter(function (x) { return window.MediaRecorder && MediaRecorder.isTypeSupported(x); })[0];
+    if (!mime) throw new Error('المتصفح ده مش بيدعم التسجيل');
+    var rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4500000 });
+    var chunks = [];
+    rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+    var stopped = new Promise(function (res) { rec.onstop = res; });
+    rec.start(1000);
+    var logo = null;
+    if (o.logo) { for (var i = 0; i < S.logos.length; i++) if (S.logos[i].id === o.logo && S.logos[i].data) logo = S.logos[i].data; }
+    if (logo) { var li = new Image(); li.src = logo; await new Promise(function (r) { li.onload = r; li.onerror = r; }); logo = li; }
+    var fx = o.effect && o.effect !== 'none' ? { kind: o.effect, s: (o.strength || 60) / 100, sp: o.speed || 1, parts: [] } : null;
+    if (fx) for (var p = 0; p < 60; p++) fx.parts.push({ x: Math.random() * W, y: Math.random() * H, r: 1 + Math.random() * 4, vx: (Math.random() - .5) * 1.2 * fx.sp, vy: -(0.5 + Math.random() * 3) * fx.sp, a: .2 + Math.random() * .8 });
+    function drawFx() {
+      if (!fx) return;
+      fx.parts.forEach(function (pt) {
+        pt.x += pt.vx; pt.y += pt.vy;
+        if (pt.y < -8) { pt.y = H + 6; pt.x = Math.random() * W; }
+        if (pt.x < -8) pt.x = W + 6; if (pt.x > W + 8) pt.x = -6;
+        ctx.globalAlpha = Math.min(1, pt.a * fx.s);
+        ctx.fillStyle = '#d3ac57'; ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, 6.2832); ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+    }
+    function drawLogo() {
+      if (!logo) return;
+      var lw = W * ((o.logoSize || 18) / 100), lh = lw * (logo.height / logo.width || 1);
+      var x = W * ((o.logoX == null ? 24 : o.logoX) / 100), y = H * ((o.logoY == null ? 16 : o.logoY) / 100);
+      ctx.globalAlpha = 0.95; ctx.drawImage(logo, x, y, lw, lh); ctx.globalAlpha = 1;
+    }
+    var segs = parseTimes(o.times);
+    var reps = Math.max(1, Math.min(100, +o.repeat || 1));
+    var dur = v.duration || 0;
+    var totalSec = segs.length ? segs.reduce(function (a, s2) { return a + (s2[1] - s2[0]); }, 0) * reps : dur * reps;
+    var t0 = performance.now();
+    var raf = 0;
+    function paint() {
+      if (v.readyState >= 2) drawCover(ctx, W, H, v);
+      drawFx(); drawLogo();
+      raf = requestAnimationFrame(paint);
+    }
+    paint();
+    async function playFrom(a, b) {
+      v.currentTime = a;
+      await new Promise(function (r) { var h = function () { v.removeEventListener('seeked', h); r(); }; v.addEventListener('seeked', h); });
+      await v.play();
+      await new Promise(function (res) {
+        var done = false;
+        var onTime = function () {
+          if (done) return;
+          var el2 = (performance.now() - t0) / 1000;
+          if (onProgress) onProgress(Math.min(0.99, el2 / Math.max(1, totalSec)), 'بينفّذ… ' + fmtClock(el2) + ' من ' + fmtClock(totalSec));
+          if (b != null && v.currentTime >= b) { done = true; v.pause(); v.removeEventListener('timeupdate', onTime); res(); }
+        };
+        v.addEventListener('timeupdate', onTime);
+        v.addEventListener('ended', function onEnd() {
+          if (done) return; done = true; v.removeEventListener('ended', onEnd); v.removeEventListener('timeupdate', onTime); res();
+        }, { once: true });
+      });
+    }
+    for (var rep = 0; rep < reps; rep++) {
+      if (segs.length) { for (var k = 0; k < segs.length; k++) await playFrom(segs[k][0], segs[k][1]); }
+      else await playFrom(0, null);
+    }
+    cancelAnimationFrame(raf);
+    rec.stop();
+    await stopped;
+    v.pause(); URL.revokeObjectURL(url);
+    var blob = new Blob(chunks, { type: mime });
+    if (!blob.size) throw new Error('التصدير مارجعش بيانات');
+    if (onProgress) onProgress(1, 'خلص');
+    return { blob: blob, url: URL.createObjectURL(blob), size: blob.size, name: (o.title || 'طلب').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 40) + '.webm' };
+  }
+
   /* ---------- طلباتي ---------- */
   function allOrders() {
     var a = appState();
@@ -722,6 +903,7 @@
               el('td', {}, [statusChip(o.status === 'ready' ? 'done' : o.status)]),
               el('td', { class: 'num pl-date', text: fmtDate(o.createdAt || Date.now()) }),
               el('td', { style: 'white-space:nowrap' }, [
+                o.fromApp ? null : el('button', { class: 'pl-btn is-sm is-gold', text: 'نفّذ', onclick: function () { executeOrder(o, function () { show('orders'); }); } }),
                 el('button', { class: 'pl-btn is-sm is-ghost', text: 'إعادة', onclick: function () { reorder(o); } }),
                 el('button', { class: 'pl-btn is-sm is-danger', text: 'حذف', onclick: function () { delOrder(o); } })
               ])
@@ -1363,6 +1545,7 @@
       items: [
         { t: 'سبع خدمات بخياراتها', d: 'تصميم FX، تكرار الصوت، تكرار الفيديو، دمج الحلقات، قص بالتوقيت، شورتس AI، ومقاطع AI — كل خدمة بخياراتها: التأثير وقوته وسرعته، المقدمة، الغلاف، التكرار لحد ١٠٠، أوقات القص، الاستبعاد، حذف التتر والشارة، وخلفية المقطع العمودي.' },
         { t: 'معاينة حقيقية للنتيجة', d: 'بتشوف التأثير بيتحرك فعلاً بقوته وسرعته، وبتسحب الشعار جوه الإطار وتحدد مكانه، والمقدمة والغلاف ظاهرين قبل الإرسال.' },
+        { t: 'نفّذ الطلب من جوه طلباتي', d: 'زرار «نفّذ» بياخد إعدادات الطلب ويصدّر الفيديو على جهازك في نفس الصفحة، بيوريك التقدم، ولما يخلص بينزّل الملف وحالة الطلب تبقى «مكتمل».' },
         { t: 'طلبات في جدول واحد', d: 'الصق صفوف من Google Sheets أو Excel، أو ارفع ملف xlsx أو csv، مع نموذج إكسل بأسماء الأعمدة، ومراجعة كل سطر قبل الإرسال، وحد ٢٠٠ سطر.' },
         { t: 'مكتبة أدواتك', d: 'تأثيرات ومقدمات وشعارات وأغلفة: ترفعها مرة، وتقرر لكل ملف إذا يظهر لفريقك ولا يفضل لك، وتصدّر حزمة أصول تبعتها لزميلك يستوردها.' },
         { t: 'فريق ودعوات', d: 'أضف أشخاصاً بأدوارهم، وابعت رابط دعوة، وشوف المقاعد المستخدمة من باقتك.' },
