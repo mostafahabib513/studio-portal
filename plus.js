@@ -811,6 +811,8 @@
       var as = await AudioEncoder.isConfigSupported(aCfg).catch(function () { return { supported: false }; });
       if (!as || !as.supported) aCfg = null;
     }
+    /* لو الملف فيه صوت والمتصفح مش بيدعم AAC: مانطلعش MP4 ساكت — نرجع لـWebM بالصوت */
+    if (audioBuf && audioBuf.length > 0 && !aCfg) throw new Error('المتصفح ده مش بيدعم صوت AAC في MP4 — بنصدّر WebM بالصوت');
     /* التخطيط الزمني */
     var segs = parseTimes(o.times);
     var reps = Math.max(1, Math.min(100, +o.repeat || 1));
