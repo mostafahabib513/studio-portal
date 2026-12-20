@@ -236,12 +236,17 @@
       if (a.getAttribute('data-pl-nav') === section) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     });
-    body.innerHTML = '';
     var R = {
       services: renderServices, orders: renderOrders, batch: renderBatch, library: renderLibrary,
       team: renderTeam, plans: renderPlans, admin: renderAdmin, news: renderNews, account: renderAccount, notifs: renderNotifs
     }[section] || renderServices;
-    try { R(param); } catch (e) { body.appendChild(el('div', { class: 'pl-note' }, ['حصل خطأ في القسم ده: ' + (e && e.message)])); console.error(e); }
+    /* نرسم في حاوية منفصلة ثم نستبدل — كده مفيش تكرار لو اتنادى أكتر من مرة */
+    var live = body, host = el('div');
+    body = host;
+    try { R(param); } catch (e) { host.appendChild(el('div', { class: 'pl-note' }, ['حصل خطأ في القسم ده: ' + (e && e.message)])); console.error(e); }
+    body = live;
+    live.innerHTML = '';
+    while (host.firstChild) live.appendChild(host.firstChild);
     shell.scrollTop = 0;
     paintBell();
   }
