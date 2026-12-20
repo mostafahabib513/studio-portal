@@ -75,7 +75,7 @@
 .pl-chip.is-wait{background:#d98a4a24;color:#dca173;border-color:#d98a4a40}
 .pl-chip.is-bad{background:#c9604f24;color:#e0a095;border-color:#c9604f40}
 .pl-chip.is-gold{background:#d3ac5724;color:var(--gold2);border-color:#d3ac5740}
-.pl-seg{display:inline-flex;background:#101013;border:1px solid var(--line2);border-radius:9px;padding:2px;gap:2px}
+.pl-seg{display:inline-flex;width:fit-content;max-width:100%;align-self:flex-start;background:#101013;border:1px solid var(--line2);border-radius:9px;padding:2px;gap:2px}
 [data-theme="light"] .pl-seg{background:#f1ece0}
 .pl-seg button{border:0;background:none;color:var(--mut);font-family:inherit;font-size:11px;padding:5px 10px;border-radius:7px;cursor:pointer}
 .pl-seg button[aria-selected="true"],.pl-seg button.is-on{background:linear-gradient(170deg,#2a2a2e,#1b1b1f);color:var(--ink);box-shadow:0 1px 0 rgba(255,255,255,.05) inset}
@@ -149,3 +149,5 @@
 .pl-steps{display:flex;gap:8px;flex-wrap:wrap;font-size:10px;color:var(--mut2)}
 .pl-steps span{padding:3px 8px;border:1px solid var(--line);border-radius:20px}
 .pl-steps span.is-on{border-color:var(--gold);color:var(--gold2)}
+
+.pl-date{direction:ltr;text-align:end;unicode-bidi:isolate}

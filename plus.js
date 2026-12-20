@@ -701,7 +701,7 @@
               el('td', {}, [el('b', { style: 'font-weight:500', text: s.name }), o.fromApp ? chip('من البوابة') : null]),
               el('td', {}, [el('div', { text: o.title || '—', style: 'max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }), el('span', { class: 'pl-hint', text: o.link ? linkHost(o.link) : '' })]),
               el('td', {}, [statusChip(o.status === 'ready' ? 'done' : o.status)]),
-              el('td', { class: 'num', text: fmtDate(o.createdAt || Date.now()) }),
+              el('td', { class: 'num pl-date', text: fmtDate(o.createdAt || Date.now()) }),
               el('td', { style: 'white-space:nowrap' }, [
                 el('button', { class: 'pl-btn is-sm is-ghost', text: 'إعادة', onclick: function () { reorder(o); } }),
                 el('button', { class: 'pl-btn is-sm is-danger', text: 'حذف', onclick: function () { delOrder(o); } })
@@ -1009,7 +1009,8 @@
       }
       var batchId = uid('b');
       S.batches.unshift({ id: batchId, name: 'دفعة ' + fmtDate(Date.now()), count: made, at: Date.now() });
-      S.batchRows = rows.filter(function (r) { return rowBad(r); });
+      /* السطور اللي مااترسلتش (حصة خلصت أو غير سليمة) تفضل في الجدول */
+      S.batchRows = rows.filter(function (r) { return rowBad(r); }).concat(good.slice(made));
       save();
       if (made) notify('دفعة اتسجلت', arNum(made) + ' طلب دخلوا الطابور بالترتيب', 'order');
       toast(stopped ? stopped : ('اتسجلت ' + arNum(made) + ' طلب'));
