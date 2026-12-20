@@ -744,10 +744,18 @@
       vEl.src = url; vEl.playsInline = true; vEl.preload = 'auto';
       var primed = vEl.play(); primed.catch(function () {});
       try {
-        var res = await renderVideo(o, picked, function (p, lbl) {
+        var cb = function (p, lbl) {
           var bar = m.querySelector('#pl-prog-bar'); if (bar) bar.style.width = Math.round(p * 100) + '%';
           var l = m.querySelector('#pl-prog-lbl'); if (l) l.textContent = lbl;
-        }, vEl, url);
+        };
+        var res;
+        try { res = await exportMp4(o, picked, cb, vEl); }
+        catch (eMp4) {
+          console.warn('MP4 غير متاح، بنرجع لـwebm:', eMp4);
+          if (cb) cb(0, 'MP4 مش متاح هنا — بنصدّر WebM…');
+          res = await renderVideo(o, picked, cb, vEl, url);
+          res.fallback = true;
+        }
         o.status = 'done'; o.doneAt = Date.now(); o.outSize = res.size; o.outName = res.name;
         save();
         notify('طلب اكتمل: ' + s.name, o.title + ' · ' + (Math.round(res.size / 1048576 * 10) / 10) + ' ميجا', 'order');
@@ -771,6 +779,150 @@
     });
     return m;
   }
+
+  /* ---------- تصدير MP4 (H.264 + AAC) بـWebCodecs ---------- */
+  async function exportMp4(o, file, onProgress, vPre) {
+    if (!window.VideoEncoder || !window.AudioEncoder) throw new Error('المتصفح مش بيدعم WebCodecs');
+    var mod = await import('./mp4-muxer.mjs');
+    var Muxer = mod.Muxer, ArrayBufferTarget = mod.ArrayBufferTarget;
+    var url = URL.createObjectURL(file);
+    var v = vPre || document.createElement('video');
+    if (!vPre) { v.src = url; v.playsInline = true; v.preload = 'auto'; }
+    await new Promise(function (res, rej) { if (v.readyState >= 1) return res(); v.onloadedmetadata = res; v.onerror = function () { rej(new Error('الملف مش مقروء')); }; });
+    var srcW = v.videoWidth, srcH = v.videoHeight;
+    var W = Math.min(1080, srcW), H = Math.round(W * (srcH / srcW) / 2) * 2;
+    var FPS = 30;
+    var vCfg = { codec: 'avc1.42001f', width: W, height: H, bitrate: 4000000, framerate: FPS, avc: { format: 'avc' } };
+    var vs = await VideoEncoder.isConfigSupported(vCfg).catch(function () { return { supported: false }; });
+    if (!vs || !vs.supported) throw new Error('المتصفح مش بيدعم H.264');
+    /* الصوت */
+    var audioBuf = null;
+    try {
+      var ab = await file.arrayBuffer();
+      var AC = window.AudioContext || window.webkitAudioContext;
+      var actx = new AC();
+      audioBuf = await actx.decodeAudioData(ab.slice(0));
+      actx.close && actx.close();
+    } catch (e) { audioBuf = null; }
+    var aCfg = audioBuf ? { codec: 'mp4a.40.2', sampleRate: audioBuf.sampleRate, numberOfChannels: Math.min(2, audioBuf.numberOfChannels), bitrate: 128000 } : null;
+    if (aCfg) {
+      var as = await AudioEncoder.isConfigSupported(aCfg).catch(function () { return { supported: false }; });
+      if (!as || !as.supported) aCfg = null;
+    }
+    /* التخطيط الزمني */
+    var segs = parseTimes(o.times);
+    var reps = Math.max(1, Math.min(100, +o.repeat || 1));
+    var dur = v.duration || 0;
+    if (!segs.length) segs = [[0, dur]];
+    var spans = [];
+    for (var r = 0; r < reps; r++) for (var k = 0; k < segs.length; k++) spans.push(segs[k]);
+    var totalSpan = spans.reduce(function (a, s2) { return a + (s2[1] - s2[0]); }, 0);
+    /* تجهيز الصوت للخط الزمني */
+    var aData = null;
+    if (audioBuf) {
+      var chs = Math.min(2, audioBuf.numberOfChannels);
+      var sr = audioBuf.sampleRate;
+      var totalSamples = Math.round(totalSpan * sr);
+      var out = [];
+      for (var c = 0; c < chs; c++) out.push(new Float32Array(totalSamples));
+      var pos = 0;
+      spans.forEach(function (s2) {
+        var a = Math.max(0, Math.round(s2[0] * sr)), b = Math.min(audioBuf.length, Math.round(s2[1] * sr));
+        for (var c2 = 0; c2 < chs; c2++) {
+          var srcCh = audioBuf.getChannelData(Math.min(c2, audioBuf.numberOfChannels - 1));
+          out[c2].set(srcCh.subarray(a, b), pos);
+        }
+        pos += (b - a);
+      });
+      aData = { chs: chs, sr: sr, data: out, frames: totalSamples };
+    }
+    var target = new ArrayBufferTarget();
+    var mux = new Muxer({
+      target: target,
+      video: { codec: 'avc', width: W, height: H, frameRate: FPS },
+      audio: aData ? { codec: 'aac', sampleRate: aData.sr, numberOfChannels: aData.chs } : undefined,
+      fastStart: 'in-memory'
+    });
+    var encErr = null;
+    var vEnc = new VideoEncoder({ output: function (chunk, meta) { mux.addVideoChunk(chunk, meta); }, error: function (e) { encErr = e; } });
+    vEnc.configure(vCfg);
+    var aEnc = null;
+    if (aData) {
+      aEnc = new AudioEncoder({ output: function (chunk, meta) { mux.addAudioChunk(chunk, meta); }, error: function (e) { encErr = e; } });
+      aEnc.configure(aCfg);
+      /* ترميز الصوت أولاً */
+      var CH = 1024;
+      for (var off = 0; off < aData.frames; off += CH) {
+        var n = Math.min(CH, aData.frames - off);
+        var planar = new Float32Array(n * aData.chs);
+        for (var c3 = 0; c3 < aData.chs; c3++) planar.set(aData.data[c3].subarray(off, off + n), c3 * n);
+        var ad = new AudioData({
+          format: 'f32-planar', sampleRate: aData.sr, numberOfFrames: n, numberOfChannels: aData.chs,
+          timestamp: Math.round((off / aData.sr) * 1e6), data: planar
+        });
+        aEnc.encode(ad); ad.close();
+      }
+    }
+    var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    var ctx = cv.getContext('2d');
+    var logo = null;
+    if (o.logo) { for (var i2 = 0; i2 < S.logos.length; i2++) if (S.logos[i2].id === o.logo && S.logos[i2].data) logo = S.logos[i2].data; }
+    if (logo) { var li = new Image(); li.src = logo; await new Promise(function (r2) { li.onload = r2; li.onerror = r2; }); logo = li; }
+    var fx = o.effect && o.effect !== 'none' ? { s: (o.strength || 60) / 100, sp: o.speed || 1, parts: [] } : null;
+    if (fx) for (var p2 = 0; p2 < 60; p2++) fx.parts.push({ x: Math.random() * W, y: Math.random() * H, r: 1 + Math.random() * 4, vx: (Math.random() - .5) * 1.2 * fx.sp, vy: -(0.5 + Math.random() * 3) * fx.sp, a: .2 + Math.random() * .8 });
+    var t = 0, frameIdx = 0;
+    var totalFrames = Math.max(1, Math.round(totalSpan * FPS));
+    for (var sp2 = 0; sp2 < spans.length; sp2++) {
+      var a3 = spans[sp2][0], b3 = spans[sp2][1];
+      var steps = Math.max(1, Math.round((b3 - a3) * FPS));
+      for (var f = 0; f < steps; f++) {
+        if (encErr) throw encErr;
+        var tt = a3 + (f / FPS);
+        await new Promise(function (res) {
+          var done = false;
+          var h = function () { if (done) return; done = true; v.removeEventListener('seeked', h); res(); };
+          v.addEventListener('seeked', h);
+          v.currentTime = Math.min(tt, Math.max(0, dur - 0.001));
+          setTimeout(function () { if (!done) { done = true; v.removeEventListener('seeked', h); res(); } }, 700);
+        });
+        drawCover(ctx, W, H, v);
+        if (fx) {
+          fx.parts.forEach(function (pt) {
+            pt.x += pt.vx; pt.y += pt.vy;
+            if (pt.y < -8) { pt.y = H + 6; pt.x = Math.random() * W; }
+            if (pt.x < -8) pt.x = W + 6; if (pt.x > W + 8) pt.x = -6;
+            ctx.globalAlpha = Math.min(1, pt.a * fx.s); ctx.fillStyle = '#d3ac57';
+            ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, 6.2832); ctx.fill();
+          });
+          ctx.globalAlpha = 1;
+        }
+        if (logo) {
+          var lw = W * ((o.logoSize || 18) / 100), lh = lw * ((logo.height / logo.width) || 1);
+          ctx.globalAlpha = 0.95;
+          ctx.drawImage(logo, W * ((o.logoX == null ? 24 : o.logoX) / 100), H * ((o.logoY == null ? 16 : o.logoY) / 100), lw, lh);
+          ctx.globalAlpha = 1;
+        }
+        var vf = new VideoFrame(cv, { timestamp: Math.round((frameIdx / FPS) * 1e6), duration: Math.round(1e6 / FPS) });
+        vEnc.encode(vf, { keyFrame: frameIdx % (FPS * 2) === 0 });
+        vf.close();
+        frameIdx++;
+        if (frameIdx % 10 === 0) {
+          if (onProgress) onProgress(Math.min(0.98, frameIdx / totalFrames), 'بصدّر MP4… إطار ' + arNum(frameIdx) + ' من ' + arNum(totalFrames));
+          await new Promise(function (r3) { setTimeout(r3, 0); });
+        }
+      }
+      t += (b3 - a3);
+    }
+    await vEnc.flush();
+    if (aEnc) { await aEnc.flush(); aEnc.close(); }
+    vEnc.close();
+    mux.finalize();
+    var blob = new Blob([target.buffer], { type: 'video/mp4' });
+    if (!blob.size) throw new Error('التصدير مارجعش بيانات');
+    if (onProgress) onProgress(1, 'خلص');
+    return { blob: blob, url: URL.createObjectURL(blob), size: blob.size, name: (o.title || 'طلب').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 40) + '.mp4', codec: 'h264+aac' };
+  }
+
   function drawCover(ctx, W, H, v) {
     var vr = (v.videoWidth || 16) / (v.videoHeight || 9), cr = W / H;
     var dw = W, dh = H, dx = 0, dy = 0;
